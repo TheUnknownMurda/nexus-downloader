@@ -23,6 +23,14 @@ INSTALL_RESULTS = {
     "failed": ("Vortex n'a pas réussi à installer ce mod. Le fichier reste dans le dossier.", "Error"),
     "": ("Vortex a reçu le fichier : voyez son onglet Downloads.", "Muted"),
 }
+COLLECTION_RESULTS = {
+    "success": ("Collection ajoutée. Dans Vortex, cliquez sur « Install Now » : il reprendra les fichiers déjà là.", "Ok"),
+    "present": ("Cette collection est déjà dans Vortex. S'il lui manque des mods, cliquez sur « Resume » dans "
+                "l'onglet Collections.", "Ok"),
+    "canceled": ("Ajout annulé dans Vortex. Les fichiers restent dans le dossier.", "Warn"),
+    "failed": ("Vortex n'a pas réussi à ajouter la collection : voyez pourquoi dans sa fenêtre.", "Error"),
+    "": ("Vortex n'a pas encore ajouté la collection : voyez ce qu'il demande dans sa fenêtre.", "Warn"),
+}
 
 
 def explain(error: object) -> str:
@@ -85,6 +93,7 @@ class Download:
         if self.thread:
             return
         self._stop, self._job, self.state = threading.Event(), None, "checking"
+        self.installable = self.for_vortex = False
         self._samples.clear()
         self._trouble.clear()
         self.thread = threading.Thread(target=self._run, args=(self._stop,), daemon=True)
@@ -156,6 +165,8 @@ class Download:
             why = next((explain(r) for r in job.reasons.values()), "téléchargement interrompu")
             self._result("failed", f"Échec : {why}." if len(self.mods) == 1 else
                          f"{ui.plural(failed, 'fichier')} sur {job.expected} en échec : {why}.", "Error")
+            # A mod withdrawn from Nexus must not keep Vortex from the rest of the collection.
+            self.installable = bool(self.path and job.files) and self._can_install()
         else:
             self._done(job, manual)
 
@@ -166,19 +177,24 @@ class Download:
         names = [os.path.basename(path) for path in job.files.values()]
         text = "Terminé" if job.todo else "Déjà dans le dossier"
         text += f" : {names[0]}" if len(names) == 1 else f" : {ui.plural(len(names), 'fichier')}."
-        self.for_vortex = bool(self.path and job.for_vortex)
+        self.for_vortex, self.installable = bool(self.path and job.for_vortex), self._can_install()
         if self.for_vortex:
-            text += " Dans Vortex, installez la collection : rien ne sera retéléchargé."
+            text += (" Vortex peut installer la collection sans rien retélécharger." if self.installable else
+                     " Dans Vortex, installez la collection : rien ne sera retéléchargé.")
         if manual:  # Vortex opens their pages itself while it installs the collection
             text += (f" Il vous guidera pour {ui.plural(manual, 'mod')} hors de Nexus." if self.for_vortex else
                      f" {ui.plural(manual, 'mod')} à prendre à la main, hors de Nexus.")
         self._result("done", text, "Warn" if manual else "Ok")
-        self.installable = bool(not self.path and self._archives() and
-                                vortex.manages(self.collection["info"]["domainName"]))
         if self.to_vortex and self.installable:
             self.install()
 
     # ---- Vortex -------------------------------------------------------------------------
+
+    def _can_install(self) -> bool:
+        domain = self.collection["info"]["domainName"]
+        if self.path:
+            return vortex.takes_collection(self.path, self.dest, domain)
+        return bool(self._archives()) and vortex.manages(domain)
 
     def _archives(self) -> list[str]:
         paths = (self._job.files.get(id(m), "") for m in self.mods)
@@ -186,29 +202,36 @@ class Download:
 
     def install(self) -> None:
         self.installing = True
-        self._result("done", "Vortex s'ouvre pour installer le mod. S'il pose des questions, répondez dans sa fenêtre.")
-        info, archives, closing = self.collection["info"], self._archives(), self.app.closing
+        domain, archives, closing = self.collection["info"]["domainName"], self._archives(), self.app.closing
 
         def work() -> str:
-            outcomes = [vortex.install(path, info["domainName"], closing) for path in archives]
+            if self.path:
+                return vortex.install_collection(*vortex.collection_id(self.path), domain, closing)
+            outcomes = [vortex.install(path, domain, closing) for path in archives]
             return next((o for o in ("failed", "canceled", "") if o in outcomes), "success")
 
+        self._result(self.state, "Vortex s'ouvre pour ajouter la collection. S'il vous demande de vous connecter, "
+                                 "faites-le dans sa fenêtre." if self.path else
+                     "Vortex s'ouvre pour installer le mod. S'il pose des questions, répondez dans sa fenêtre.")
         self.app.run(self.app, work, self._installed, self._not_installed)
 
     def _installed(self, outcome: str) -> None:
-        self.installing, self.installable = False, outcome != "success"
-        self._result("done", *INSTALL_RESULTS.get(outcome, INSTALL_RESULTS[""]))
+        self.installing, self.installable = False, outcome not in ("success", "present")
+        results = COLLECTION_RESULTS if self.path else INSTALL_RESULTS
+        self._result(self.state, *results.get(outcome, results[""]))
 
     def _not_installed(self, error: Exception) -> None:
         self.installing = False
         if isinstance(error, vortex.OtherGame):
-            game = self.collection["info"].get("gameName") or "le jeu de ce mod"
+            game = self.collection["info"].get("gameName") or "le bon"
             text = f"Vortex est ouvert sur un autre jeu. Passez-y sur {game} (onglet Games), puis réessayez ici."
         elif isinstance(error, FileNotFoundError):
             text = "Vortex ou le fichier est introuvable."
+        elif self.path:
+            text = "Vortex n'a pas répondu. Les fichiers restent dans le dossier : réessayez quand il sera ouvert."
         else:
             text = "Vortex n'a pas pris le fichier. Il reste dans le dossier : installez-le depuis Vortex, onglet Mods."
-        self._result("done", text, "Warn")
+        self._result(self.state, text, "Warn")
 
     # ---- what its row shows -------------------------------------------------------------
 
@@ -301,10 +324,12 @@ class Row(ttk.Frame):
         if d.state == "refused":
             return [("Se reconnecter", "Card.Accent", lambda: app.sign_in()), close]
         actions = []
-        if d.state == "failed":
-            actions.append(("Réessayer", "Card.Accent", lambda: app.start(d)))
-        elif d.installing:
+        if d.installing:
             close = ()
+        elif d.state == "failed":
+            actions.append(("Réessayer", "Card.Accent", lambda: app.start(d)))
+            if d.installable:
+                actions.append(("Installer dans Vortex", "Card.Plain", d.install))
         elif d.installable:
             actions.append(("Installer dans Vortex", "Card.Accent", d.install))
         elif d.for_vortex:

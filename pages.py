@@ -214,12 +214,13 @@ class Message(Page):
 
 
 class Footer(ttk.Frame):
-    """Where the files go, and the button that starts the download."""
+    """Where the files go, whether Vortex then installs them, and the button that starts the download."""
 
-    def __init__(self, page: Page, info: dict, folder: str, vortex_box: bool, action) -> None:
+    def __init__(self, page: Page, info: dict, folder: str, installs, action) -> None:
+        """`installs(folder)` tells whether Vortex can install what is downloaded in a folder."""
         px, app = page.px, page.app
         super().__init__(page, padding=(0, px(10), px(ui.GUTTER), 0))
-        self.app, self.domain, self.folder = app, info["domainName"], folder
+        self.app, self.domain, self.folder, self.installs = app, info["domainName"], folder, installs
         self.columnconfigure(1, weight=1)
         ttk.Label(self, text="Enregistrer dans", style="Muted.TLabel").grid(row=0, column=0)
         self.where = ui.Elided(self, folder)
@@ -227,13 +228,18 @@ class Footer(ttk.Frame):
         ttk.Button(self, text="Changer…", style="Link.TButton", command=self.browse).grid(row=0, column=2)
         self.button = ttk.Button(self, style="Accent.TButton", command=action)
         self.button.grid(row=0, column=3, rowspan=2, padx=(px(16), 0))
-        self.to_vortex = tk.BooleanVar(value=vortex_box and app.settings["to_vortex"])
-        if vortex_box:
-            ttk.Checkbutton(self, text="Installer dans Vortex une fois téléchargé", variable=self.to_vortex,
-                            command=lambda: app.remember(to_vortex=self.to_vortex.get())).grid(
-                row=1, column=0, columnspan=3, sticky="w")
+        self.to_vortex = tk.BooleanVar()
+        self.box = ttk.Checkbutton(self, text="Installer dans Vortex une fois téléchargé", variable=self.to_vortex,
+                                   command=lambda: app.remember(to_vortex=self.to_vortex.get()))
+        self.box.grid(row=1, column=0, columnspan=3, sticky="w")
+        self.offer_vortex()
         self.grid(row=2, column=0, sticky="ew")
         page.footer = self
+
+    def offer_vortex(self) -> None:
+        offered = self.installs(self.folder)
+        self.to_vortex.set(offered and self.app.settings["to_vortex"])
+        self.box.grid() if offered else self.box.grid_remove()
 
     def browse(self) -> None:
         there = self.folder if os.path.isdir(self.folder) else os.path.dirname(self.folder)
@@ -241,6 +247,7 @@ class Footer(ttk.Frame):
         if path:
             self.folder = os.path.normpath(path)
             self.where.show(self.folder)
+            self.offer_vortex()
             self.app.remember(folders={**self.app.settings["folders"], self.domain: self.folder})
 
     def label(self, text: str, enabled: bool = True) -> None:
@@ -288,7 +295,7 @@ class ModPage(Page):
             self.show_requirements()
         self.show_files()
         if self.chosen:
-            Footer(self, mod["game"], folder, managed, self.download)
+            Footer(self, mod["game"], folder, lambda _: managed, self.download)
             self.refresh_button()
 
     def show_requirements(self) -> None:
@@ -419,6 +426,7 @@ class CollectionPage(Page):
     def fill(self, result: tuple[str, dict, str, bool, str]) -> None:
         self.path, self.collection, folder, _, game = result
         info, mods = self.collection["info"], self.collection["mods"]
+        info.setdefault("gameName", game)
         self.mods = [m for m in mods if dm.fetchable(m)]
         self.heading(info["name"])
         details = [f"par {info['author']}"] if info.get("author") else []
@@ -441,7 +449,7 @@ class CollectionPage(Page):
         self.list.pack(fill="x")
         self.list.columnconfigure(0, weight=1)
         self.show_mods(0)
-        Footer(self, info, folder, False, self.download)
+        Footer(self, info, folder, lambda f: vortex.takes_collection(self.path, f, info["domainName"]), self.download)
         self.refresh_button()
 
     def show_others(self, mods: list[dict]) -> None:
@@ -516,4 +524,5 @@ class CollectionPage(Page):
             self.tell("Rien n'est encore téléchargé : ce dossier n'existe pas.")
 
     def download(self) -> None:
-        self.app.start(Download(self.app, self.collection, self.footer.folder, self.skip.get(), self.path))
+        self.app.start(Download(self.app, self.collection, self.footer.folder, self.skip.get(), self.path,
+                                self.footer.to_vortex.get()))

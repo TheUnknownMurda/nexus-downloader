@@ -1,4 +1,4 @@
-"""Tests of the download engine and of the sign-in against a pretend Nexus Mods (no account, no Internet needed).
+"""Tests of the download engine, the sign-in and the work with Vortex, against pretend ones (no account, no Internet needed).
 
     python tests/test_engine.py
 """
@@ -23,6 +23,7 @@ import download_mods as dm  # noqa: E402
 import fetch_collection  # noqa: E402
 import login  # noqa: E402
 import nexus  # noqa: E402
+import vortex  # noqa: E402
 from fake_nexus import FakeNexus  # noqa: E402
 
 fake = FakeNexus()
@@ -423,6 +424,85 @@ class SignIn(unittest.TestCase):
     def test_site_is_left_alone_until_the_form_is_done(self):
         for page in (login.SIGN_IN, "https://users.nexusmods.com/register", "https://help.nexusmods.com/article/18", "about:blank"):
             self.assertEqual(self.sign_in(*[[page]] * 30, signed_in=lambda: True), (None, 0), page)
+
+
+class Vortex(unittest.TestCase):
+    """What Vortex is asked to do with a collection, and what is made of its log and of its folders."""
+
+    LINK = ("-d", "nxm://skyrimspecialedition/collections/abc123/revisions/7")
+
+    def setUp(self):
+        self.data = os.path.join(tempfile.mkdtemp(dir=HOME), "Vortex")
+        self.mods = os.path.join(self.data, "skyrimse", "mods")
+        self.downloads = os.path.join(self.data, "downloads", "skyrimse")
+        for folder in (self.mods, self.downloads, os.path.join(self.data, "skyrimse", "profiles")):
+            os.makedirs(folder)
+        for marker in (os.path.join(self.mods, vortex.STAGING_MARKER),
+                       os.path.join(self.data, "downloads", vortex.DOWNLOADS_MARKER)):
+            self.write(marker, '{"instance": "1", "game": "skyrimse"}')
+        self.log('Vortex Version {"v":"2"}', 'changed game mode {"oldMode":"","newMode":"skyrimse"}',
+                 'running checks {"event":"startup"}')
+        self.asked, self.answer = [], ()
+        for patch in (mock.patch.dict(os.environ, APPDATA=os.path.dirname(self.data)),
+                      mock.patch.multiple(vortex, _fixed_drives=lambda: [], find_exe=lambda: "Vortex.exe", _running=lambda: True,
+                                          _launch=self.launch, COLLECTION_TIMEOUT=5)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(text)
+
+    def log(self, *lines):
+        self.lines = getattr(self, "lines", 0)
+        for line in lines:
+            self.lines += 1
+            self.write(os.path.join(self.data, "vortex.log"), f"2026-01-01T00:00:{self.lines:02}.000Z [INFO] [RENDERER] {line}\n")
+
+    def launch(self, *args):
+        self.asked.append(args)
+        if args:
+            self.log(*self.answer)
+
+    def install(self, revision=7):
+        return vortex.install_collection("abc123", revision, "skyrimspecialedition", SimpleNamespace(wait=lambda seconds: False))
+
+    def test_collection_is_given_by_its_link(self):
+        other = 'finish mod install {"id":"collection_abc123_70_2026-01-01T00-00-00Z","outcome":"canceled"}'
+        for outcome in ("success", "canceled", "failed"):
+            self.answer = other, 'finish mod install {"id":"collection_abc123_7_2026-01-01T00-00-00Z","outcome":"%s"}' % outcome
+            self.asked.clear()
+            self.assertEqual((self.install(), self.asked), (outcome, [(), self.LINK]))
+
+    def test_collection_vortex_cannot_get(self):
+        for title in ("Failed to download collection", "Failed to add collection", "Log-in failed"):
+            self.answer = (title + ' {"text":"no","wrap":true}',)
+            self.assertEqual(self.install(), "failed", title)
+        self.answer = ()  # its sign-in window was closed: the log doesn't tell
+        with mock.patch.object(vortex, "COLLECTION_TIMEOUT", 0.05):
+            self.assertEqual(self.install(), "")
+
+    def test_collection_vortex_has_is_not_given_twice(self):
+        self.write(os.path.join(self.mods, "collection_abc123_7_2026-01-01T00-00-00Z", "collection.json"), '{"info": {"name": "C"}}')
+        self.assertEqual((self.install(), self.asked), ("present", [()]))
+        self.answer = ('finish mod install {"id":"collection_abc123_8_2026-01-02T00-00-00Z","outcome":"success"}',)
+        self.assertEqual(self.install(revision=8), "success")
+
+    def test_collection_waits_for_its_game(self):
+        self.log('changed game mode {"oldMode":"skyrimse","newMode":"fallout4"}')
+        with self.assertRaises(vortex.OtherGame) as raised:
+            self.install()
+        self.assertEqual((raised.exception.game, self.asked), ("fallout4", [()]))
+
+    def test_collections_vortex_can_install(self):
+        by_link = os.path.join(HOME, "collections", "abc123-7.json")
+        of_vortex = os.path.join(self.mods, "collection_abc123_7_2026-01-01T00-00-00Z", "collection.json")
+        for path, folder, domain, expected in (
+                (by_link, self.downloads, "skyrimspecialedition", True), (of_vortex, self.downloads, "skyrimspecialedition", True),
+                (by_link, HOME, "skyrimspecialedition", False), (by_link, self.downloads, "fallout4", False),
+                (os.path.join(HOME, "abc123-7.json"), self.downloads, "skyrimspecialedition", False)):
+            self.assertEqual(vortex.takes_collection(path, folder, domain), expected, (path, folder, domain))
 
 
 if __name__ == "__main__":

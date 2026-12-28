@@ -1,11 +1,12 @@
-"""Work with Vortex: find its folders and collections, and have it install archives.
+"""Work with Vortex: find its folders and collections, and have it install archives and collections.
 
 Vortex leaves a marker file in each folder it manages: __vortex_staging_folder (JSON with
 the install's "instance" id and the "game") in mod staging folders, and
 __vortex_downloads_folder (same "instance") at the root of the download folder. They are
 looked for under %APPDATA%\\Vortex and under top-level "*Vortex*" folders of fixed drives.
 
-It installs an archive given with --install-archive, whether it is already open or not.
+It installs an archive given with --install-archive, and adds a collection given by its nxm:// link
+with -d, whether it is already open or not.
 """
 from __future__ import annotations
 
@@ -25,6 +26,7 @@ DOWNLOADS_MARKER = "__vortex_downloads_folder"
 GAME_IDS = {"skyrimspecialedition": "skyrimse", "newvegas": "falloutnv", "elderscrollsonline": "teso"}
 START_TIMEOUT = 120  # seconds Vortex gets to start and open a game
 INSTALL_TIMEOUT = 1800  # and to install a mod, questions to the user included
+COLLECTION_TIMEOUT = 300  # and to add a collection, a small file, the user signing in included
 # What its log tells: Vortex starts, is ready, and opens a game (or none).
 LOG_RE = re.compile(rb'^(\S+Z) .*?\] (?:(Vortex Version)|(running checks \{"event":"startup")'
                     rb'|switched to no profile|changed game mode \{.*?"newMode":"([^"]+)")', re.M)
@@ -88,6 +90,15 @@ def _marker(folder: str, marker: str) -> dict:
         return {}
 
 
+def collection_id(path: str) -> tuple[str, int] | None:
+    """Slug and revision of a collection.json: Vortex tells them in its folder's name, this program in the file's."""
+    folder, name = os.path.split(path)
+    m = re.match(r"collection_([a-z0-9]+)_(\d+)_", os.path.basename(folder))
+    if not m and os.path.basename(folder) == "collections":
+        m = re.fullmatch(r"(\w+)-(\d+)\.json", name)
+    return (m[1], int(m[2])) if m else None
+
+
 def find_collections() -> list[dict]:
     """Collections unpacked by Vortex, newest first.
 
@@ -98,7 +109,7 @@ def find_collections() -> list[dict]:
         for staging in _marked(root, STAGING_MARKER, depth=2):
             info = _marker(staging, STAGING_MARKER)
             for path in glob.glob(os.path.join(staging, "collection_*", "collection.json")):
-                m = re.match(r"collection_([a-z0-9]+)_(\d+)_", os.path.basename(os.path.dirname(path)))
+                slug, revision = collection_id(path) or (None, None)
                 try:
                     with open(path, encoding="utf-8") as f:
                         name = json.load(f)["info"]["name"]
@@ -109,8 +120,8 @@ def find_collections() -> list[dict]:
                     "path": path,
                     "game": info.get("game"),
                     "instance": info.get("instance"),
-                    "slug": m and m.group(1),
-                    "revision": m and int(m.group(2)),
+                    "slug": slug,
+                    "revision": revision,
                 })
     return sorted(found, key=lambda c: os.path.getmtime(c["path"]), reverse=True)
 
@@ -154,6 +165,14 @@ def manages(domain: str) -> bool:
     """Whether Vortex is installed and has a profile for a game (Nexus domain)."""
     game = GAME_IDS.get(domain, domain)
     return os.path.isdir(os.path.join(_data(), game, "profiles")) and find_exe() is not None
+
+
+def takes_collection(path: str, folder: str, domain: str) -> bool:
+    """Whether Vortex can install the collection of a collection.json, its mods being in a folder.
+
+    It is told which collection by a link, and only looks for the mods in its own download folder.
+    """
+    return collection_id(path) is not None and is_downloads_folder(folder) and manages(domain)
 
 
 def _launch(*args: str) -> None:
@@ -234,15 +253,37 @@ def install(archive: str, domain: str, stop: threading.Event) -> str:
         _hand_over(os.path.abspath(archive), stop)
     # Vortex names the install after the archive.
     name = json.dumps(os.path.splitext(os.path.basename(archive))[0].strip(), ensure_ascii=False)
-    done = re.compile(rb'finish mod install \{"id":' + re.escape(name.encode()) + rb',"outcome":"(\w+)"')
-    deadline = time.monotonic() + INSTALL_TIMEOUT
+    return _outcome(re.escape(name.encode()), position, INSTALL_TIMEOUT, stop)
+
+
+def install_collection(slug: str, revision: int, domain: str, stop: threading.Event) -> str:
+    """Have Vortex add a collection, for a game it manages; it then offers to install its mods.
+
+    It takes them from its download folder when they are there. Returns the outcome of adding the
+    collection, as install() does, or "present" if Vortex has this revision already: given again,
+    it would be listed twice. Raises OtherGame when Vortex is open on another game.
+    """
+    with _install_lock:
+        open_game(domain, stop)
+        if any((c["slug"], c["revision"]) == (slug, revision) for c in find_collections()):
+            return "present"
+        position = _log_size()
+        _launch("-d", f"nxm://{domain}/collections/{slug}/revisions/{revision}")
+    return _outcome(rb'"collection_%s_%d_[^"]*"' % (slug.encode(), revision), position, COLLECTION_TIMEOUT, stop,
+                    failure=rb"\] (?:Failed to (?:download|add) collection|Log-in failed)")
+
+
+def _outcome(name: bytes, position: int, timeout: float, stop: threading.Event, failure: bytes = rb"(?!)") -> str:
+    """How the install of `name` ended (a regular expression, like `failure`), from what the log says after `position`."""
+    done = re.compile(rb'finish mod install \{"id":' + name + rb',"outcome":"(\w+)"|' + failure)
+    deadline = time.monotonic() + timeout
     while not stop.wait(1) and time.monotonic() < deadline:
         if _log_size() < position:  # it moved on to a new file
             position = 0
         with open(_log_path(), "rb") as f:
             f.seek(position)
             if found := done.search(f.read()):
-                return found[1].decode()
+                return (found[1] or b"failed").decode()
     return ""
 
 

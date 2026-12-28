@@ -27,12 +27,16 @@ Les téléchargements se mettent en pause, reprennent là où ils en étaient (m
 ### Vortex
 
 - Le bouton apparaît pour les jeux que Vortex gère, et pour les archives `.zip`, `.7z` et `.rar`.
-- Vortex installe un mod pour le jeu ouvert à ce moment-là. S'il est ouvert sur un autre jeu, l'application vous demande d'abord d'en changer ; s'il est fermé, elle l'ouvre sur le bon.
+- Vortex installe pour le jeu ouvert à ce moment-là. S'il est ouvert sur un autre jeu, l'application vous demande d'abord d'en changer ; s'il est fermé, elle l'ouvre sur le bon.
 - Si le mod pose des questions (options d'installation), répondez dans la fenêtre de Vortex.
 
 ### Collections
 
-Les collections déjà ajoutées à Vortex apparaissent sur l'accueil. Une fois les archives téléchargées, installez la collection dans Vortex : il les réutilise au lieu de les retélécharger. Les mods hébergés hors de Nexus ne sont pas téléchargés : la page de la collection les liste avec leurs liens, et Vortex vous guide pour les prendre quand il installe la collection.
+Une fois les archives téléchargées, « Installer dans Vortex » lui donne la collection : cliquez sur « Install Now » dans sa fenêtre, il reprend les fichiers au lieu de les retélécharger. Pour cela, laissez-les aller dans le dossier de téléchargement de Vortex, et ouvrez la collection par son lien ou depuis l'accueil.
+
+Les collections déjà ajoutées à Vortex apparaissent sur l'accueil. S'il leur manque des mods, téléchargez-les ici, puis cliquez sur « Resume » dans l'onglet Collections de Vortex.
+
+Les mods hébergés hors de Nexus ne sont pas téléchargés : la page de la collection les liste avec leurs liens, et Vortex vous guide pour les prendre quand il installe la collection.
 
 ## Votre compte
 
@@ -65,11 +69,11 @@ La session vient de `cookies.txt` (ligne « Cookie » du navigateur, export `coo
 | `download_mods.py` | moteur de téléchargement et ligne de commande |
 | `nexus.py` | accès à Nexus Mods, téléchargement vérifié et repris |
 | `login.py` | connexion par le navigateur |
-| `vortex.py` | dossiers et collections de Vortex, installation d'une archive |
+| `vortex.py` | dossiers et collections de Vortex, installation d'une archive ou d'une collection |
 | `fetch_collection.py`, `install_list.py`, `unzip_mods.py` | scripts d'origine : collection depuis l'API, liste de liens, décompression |
 
 ```bash
-python tests/test_engine.py                        # tests du moteur, sans Internet ni compte
+python tests/test_engine.py                        # tests, sans Internet ni compte
 pip install pyinstaller && python installer/build.py   # crée dist/NexusDownloader-Setup-….exe (Inno Setup 6 requis)
 ```
 
