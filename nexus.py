@@ -15,7 +15,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-APP_NAME, APP_VERSION = "nexus-downloader", "1.0.2"
+APP_NAME, APP_VERSION = "nexus-downloader", "1.0.3"
 GRAPHQL_URL = "https://api.nexusmods.com/v2/graphql"
 GAME_IDS = {"stardewvalley": 1303, "skyrimspecialedition": 1704}
 UA = (

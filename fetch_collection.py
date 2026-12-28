@@ -24,6 +24,7 @@ REVISION_FIELDS = """
         fileId optional updatePolicy version
         file { modId name version sizeInBytes uri mod { name author } }
     }
+    externalResources { name author version optional resourceType resourceUrl }
 """
 
 
@@ -77,6 +78,23 @@ def fetch_collection(slug: str, revision: int | None, domain_name: str, api_key:
             "domainName": domain,
             "source": source,
             "author": mod.get("author"),
+        })
+    for r in rev["externalResources"]:  # hosted by other sites, or shipped inside the collection's own archive
+        # A "direct" link is left to the user like a "browse" one: more often than not it leads to a web page, and
+        # the API gives no MD5 to notice it.
+        source = {"type": "browse" if r["resourceType"] == "direct" else r["resourceType"]}
+        if url := r["resourceUrl"]:
+            source["url"] = url if "://" in url else f"https://{url}"
+            name = nexus.url_file_name(source["url"])
+            if os.path.splitext(name)[1].lower() in nexus.ARCHIVE_EXTS:
+                source["fileName"] = name
+        mods.append({
+            "name": r["name"],
+            "version": r["version"],
+            "optional": r["optional"],
+            "domainName": domain,
+            "source": source,
+            "author": r["author"],
         })
 
     return {

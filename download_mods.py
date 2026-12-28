@@ -86,6 +86,11 @@ def size_of(mod: dict) -> int:
     return mod["source"].get("fileSize") or 0
 
 
+def fetchable(mod: dict) -> bool:
+    """Whether this program can download a mod: its site may want a visit, or it ships inside the collection's archive."""
+    return mod["source"].get("type") not in ("browse", "manual", "bundle")
+
+
 def gb(n: int) -> str:
     return f"{n / 1e9:.2f} GB"
 
@@ -374,16 +379,14 @@ class Job:
         self.manual: list[dict] = []
         self.files: dict[int, str] = {}  # id(mod) -> its archive in dest
         for m in self.mods:
-            kind = m["source"].get("type")
-            if kind == "bundle":  # shipped inside the collection archive itself
+            if m["source"].get("type") == "bundle":  # nothing to look for
                 continue
             if path := find_present(m, by_md5, dest):
                 self.files[id(m)] = path
-            elif kind in ("browse", "manual"):
-                self.manual.append(m)
             else:
-                self.todo.append(m)
+                (self.todo if fetchable(m) else self.manual).append(m)
         self.have = len(self.files)
+        self.expected = self.have + len(self.todo)  # files in dest once everything is downloaded
         self.total = sum(map(size_of, self.todo))
         self.tally = Tally(stop, len(self.todo))
         self.reasons: dict[int, str] = {}
@@ -471,7 +474,7 @@ class Printer:
         elif kind == "done":
             self.done_bytes += size_of(mod)
             rate = self.done_bytes / max(time.monotonic() - self.start, 1) / 1e6
-            print(f"[{len(self.job.files)}/{len(self.job.mods)}] {os.path.basename(info['path'])}"
+            print(f"[{len(self.job.files)}/{self.job.expected}] {os.path.basename(info['path'])}"
                   f" ({size_of(mod) / 1e6:.1f} MB) - {gb(self.done_bytes)}/{gb(self.job.total)} at {rate:.1f} MB/s")
 
 

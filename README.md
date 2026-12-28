@@ -32,7 +32,7 @@ Les téléchargements se mettent en pause, reprennent là où ils en étaient (m
 
 ### Collections
 
-Les collections déjà ajoutées à Vortex apparaissent sur l'accueil. Une fois les archives téléchargées, installez la collection dans Vortex : il les réutilise au lieu de les retélécharger. Les mods hébergés hors de Nexus restent à prendre à la main ; « Voir la liste » donne leurs liens.
+Les collections déjà ajoutées à Vortex apparaissent sur l'accueil. Une fois les archives téléchargées, installez la collection dans Vortex : il les réutilise au lieu de les retélécharger. Les mods hébergés hors de Nexus ne sont pas téléchargés : la page de la collection les liste avec leurs liens, et Vortex vous guide pour les prendre quand il installe la collection.
 
 ## Votre compte
 

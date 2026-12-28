@@ -155,7 +155,7 @@ class Download:
         elif failed:
             why = next((explain(r) for r in job.reasons.values()), "téléchargement interrompu")
             self._result("failed", f"Échec : {why}." if len(self.mods) == 1 else
-                         f"{ui.plural(failed, 'fichier')} sur {len(self.mods)} en échec : {why}.", "Error")
+                         f"{ui.plural(failed, 'fichier')} sur {job.expected} en échec : {why}.", "Error")
         else:
             self._done(job, manual)
 
@@ -169,8 +169,9 @@ class Download:
         self.for_vortex = bool(self.path and job.for_vortex)
         if self.for_vortex:
             text += " Dans Vortex, installez la collection : rien ne sera retéléchargé."
-        if manual:
-            text += f" {ui.plural(manual, 'mod')} à prendre à la main, hors de Nexus."
+        if manual:  # Vortex opens their pages itself while it installs the collection
+            text += (f" Il vous guidera pour {ui.plural(manual, 'mod')} hors de Nexus." if self.for_vortex else
+                     f" {ui.plural(manual, 'mod')} à prendre à la main, hors de Nexus.")
         self._result("done", text, "Warn" if manual else "Ok")
         self.installable = bool(not self.path and self._archives() and
                                 vortex.manages(self.collection["info"]["domainName"]))
@@ -229,7 +230,7 @@ class Download:
         if total > got:
             parts.append(f"reste {ui.duration((total - got) / rate)}")
         if len(self._job.todo) > 1:
-            parts.insert(0, f"{len(self._job.files)} fichiers sur {len(self.mods)}")
+            parts.insert(0, f"{len(self._job.files)} fichiers sur {self._job.expected}")
         return " · ".join(parts), "Muted", progress
 
     def _rate(self, got: int) -> float:
@@ -308,10 +309,10 @@ class Row(ttk.Frame):
             actions.append(("Installer dans Vortex", "Card.Accent", d.install))
         elif d.for_vortex:
             actions.append(("Ouvrir Vortex", "Card.Accent", self.panel.open_vortex))
-        if len(d.missing) > 1 or d.missing and d.state == "done":
-            actions.append(("Voir la liste", "Card.Plain", d.show_missing))
+        if len(d.missing) == 1 and (url := dm.mod_url(d.missing[0])):
+            actions.append(("Voir sa page", "Card.Plain", lambda: app.browse(url)))
         elif d.missing:
-            actions.append(("Voir sa page", "Card.Plain", lambda: app.browse(dm.mod_url(d.missing[0]))))
+            actions.append(("Voir la liste", "Card.Plain", d.show_missing))
         if d.state == "done":
             actions.append(("Ouvrir le dossier", "Card.Plain", lambda: app.show_folder(d.dest)))
         return actions + ([close] if close else [])

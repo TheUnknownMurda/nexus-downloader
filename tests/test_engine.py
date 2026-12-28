@@ -20,6 +20,7 @@ HOME = tempfile.mkdtemp(prefix="nexus-downloader-tests-")
 os.chdir(HOME)  # cookies.txt and the hash cache of the tests land there
 
 import download_mods as dm  # noqa: E402
+import fetch_collection  # noqa: E402
 import login  # noqa: E402
 import nexus  # noqa: E402
 from fake_nexus import FakeNexus  # noqa: E402
@@ -312,6 +313,47 @@ class Engine(unittest.TestCase):
         job.write_report(missing)
         with open(dm.MISSING_FILE, encoding="utf-8") as f:
             self.assertIn("mods/10?tab=files&file_id=2", f.read())
+
+    def test_files_of_other_sites(self):
+        def other(name, kind, url, optional=False):
+            return {"name": name, "author": None, "version": None, "optional": optional, "resourceType": kind, "resourceUrl": url}
+
+        def graphql(query, variables):
+            self.assertIn("externalResources", query)
+            file = {"modId": 10, "name": "File 1", "version": "1.0", "sizeInBytes": "3000", "uri": "a.zip", "mod": None}
+            return {"data": {"collection": {"latestPublishedRevision": {
+                "revisionNumber": 3, "collection": {"name": "C", "user": None, "game": {"domainName": "skyrimspecialedition"}},
+                "modFiles": [{"fileId": 1, "optional": False, "updatePolicy": "exact", "version": "1.0", "file": file}],
+                "externalResources": [other("Page", "browse", "github.com/a/b/releases", optional=True),
+                                      other("Straight", "direct", "https://example.com/files/Tool%20v2.7z?raw=1"),
+                                      other("Settings", "bundle", None), other("Ask the author", "manual", None)]}}}}
+
+        fake.graphql = graphql
+        fake.add(1704, 1, "a.zip", 3000)
+        c = fetch_collection.fetch_collection("slug", None, "skyrimspecialedition")
+        self.assertEqual([(m["name"], m["source"]["type"], dm.mod_url(m)) for m in c["mods"][1:]],
+                         [("Page", "browse", "https://github.com/a/b/releases"),
+                          ("Straight", "browse", "https://example.com/files/Tool%20v2.7z?raw=1"),
+                          ("Settings", "bundle", ""), ("Ask the author", "manual", "")])
+        self.assertEqual([m["name"] for m in c["mods"] if dm.fetchable(m)], ["File 1"])
+        job, missing = self.run_job(c)
+        self.assertEqual((os.listdir(self.dest), job.expected), (["a.zip"], 1))
+        self.assertEqual([m["name"] for m in missing], ["Page", "Straight", "Ask the author"])
+        job.write_report(missing)
+        with open(dm.MISSING_FILE, encoding="utf-8") as f:
+            self.assertIn("# Page\nhttps://github.com/a/b/releases\n", f.read())
+        with open(os.path.join(self.dest, "Tool v2.7z"), "wb") as f:  # the user got that one since
+            f.write(b"7z")
+        self.assertEqual([m["name"] for m in dm.Job(c, self.dest).manual], ["Page", "Ask the author"])
+        self.assertEqual([m["name"] for m in dm.Job(c, self.dest, skip_optional=True).manual], ["Ask the author"])
+
+    def test_direct_links_of_vortex_are_downloaded(self):  # its own files hold the MD5 of what they lead to
+        import hashlib
+        data = fake.add(1704, 5, "Tool.7z", 4000, "7z")
+        tool = {"name": "Tool", "domainName": "skyrimspecialedition", "source": {
+            "type": "direct", "url": "https://cdn.fake.test/1704/5/Tool.7z", "md5": hashlib.md5(data).hexdigest(), "fileSize": 4000}}
+        _, missing = self.run_job(coll(tool), session="none needed")
+        self.assertEqual((missing, os.listdir(self.dest), self.kinds()), ([], ["Tool.7z"], ["done"]))
 
     def test_command_line_single_mod(self):
         fake.add(1303, 77, "Tool-5-1-0-17.zip", 6000)

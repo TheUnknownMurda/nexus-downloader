@@ -7,6 +7,7 @@ import threading
 import time
 import tkinter as tk
 from tkinter import filedialog, ttk
+from urllib.parse import urlparse
 
 import catalog
 import download_mods as dm
@@ -70,6 +71,17 @@ class Page(ttk.Frame):
         button = ttk.Button(parent or self.body, text=text, style="Link.TButton", command=action)
         button.pack(anchor="w", pady=self.px(2))
         return button
+
+    def table(self, rows: list[tuple]) -> None:
+        """One line each: a name, what a click on it does (None for nothing), and a word about it."""
+        table = ttk.Frame(self.body)
+        table.pack(fill="x")
+        table.columnconfigure(1, weight=1)
+        for row, (name, action, about) in enumerate(rows):
+            button = ttk.Button(table, text=shorten(name, 60), style="Link.TButton", command=action)
+            button.state(["!disabled" if action else "disabled"])
+            button.grid(row=row, column=0, sticky="w")
+            ui.Elided(table, about, style="Muted.TLabel").grid(row=row, column=1, sticky="ew", padx=(self.px(8), 0))
 
     def load(self, work, done, parent: tk.Misc | None = None) -> None:
         """Run work() in the background, then done(result); says so if it fails, and offers to try again."""
@@ -281,16 +293,12 @@ class ModPage(Page):
 
     def show_requirements(self) -> None:
         self.section("Ce mod a besoin de")
-        table = ttk.Frame(self.body)
-        table.pack(fill="x")
-        table.columnconfigure(1, weight=1)
-        for row, need in enumerate(self.mod["requires"]):
+        rows = []
+        for need in self.mod["requires"]:
             action = (lambda url=need["url"]: self.app.browse(url)) if need["externalRequirement"] else (
                 lambda n=need: self.app.open_mod(n["gameId"], int(n["modId"])))
-            ttk.Button(table, text=shorten(need["modName"] or need["url"] or "", 60), style="Link.TButton",
-                       command=action).grid(row=row, column=0, sticky="w")
-            ui.Elided(table, catalog.plain(need["notes"]), style="Muted.TLabel").grid(
-                row=row, column=1, sticky="ew", padx=(self.px(8), 0))
+            rows.append((need["modName"] or need["url"] or "", action, catalog.plain(need["notes"])))
+        self.table(rows)
 
     def show_files(self) -> None:
         files = self.mod["files"]
@@ -411,6 +419,7 @@ class CollectionPage(Page):
     def fill(self, result: tuple[str, dict, str, bool, str]) -> None:
         self.path, self.collection, folder, _, game = result
         info, mods = self.collection["info"], self.collection["mods"]
+        self.mods = [m for m in mods if dm.fetchable(m)]
         self.heading(info["name"])
         details = [f"par {info['author']}"] if info.get("author") else []
         details += [f"révision {info['revision']}"] if info.get("revision") else []
@@ -425,6 +434,8 @@ class CollectionPage(Page):
         self.check_button = self.link("Vérifier ce qui est déjà téléchargé", self.check)
         self.checked = self.note("")
         self.checked.pack_forget()
+        if len(self.mods) < len(mods):
+            self.show_others([m for m in mods if not dm.fetchable(m)])
         self.section("Mods de la collection")
         self.list = ttk.Frame(self.body)
         self.list.pack(fill="x")
@@ -433,8 +444,22 @@ class CollectionPage(Page):
         Footer(self, info, folder, False, self.download)
         self.refresh_button()
 
+    def show_others(self, mods: list[dict]) -> None:
+        self.section("Ce que l'application ne télécharge pas")
+        rows = []
+        for m in mods:
+            url = dm.mod_url(m)
+            if m["source"]["type"] == "bundle":
+                about = "inclus dans la collection, Vortex l'installe avec elle"
+            else:
+                about = f"à prendre sur {urlparse(url).netloc.removeprefix('www.')}" if url else (
+                    "à prendre à la main : voyez la page de la collection")
+            rows.append((m["name"], (lambda url=url: self.app.browse(url)) if url else None,
+                         about + (" · optionnel" if m.get("optional") else "")))
+        self.table(rows)
+
     def show_mods(self, start: int) -> None:
-        mods = self.collection["mods"]
+        mods = self.mods
         for row, m in enumerate(mods[start:start + MODS_BATCH], start):
             source = m["source"]
             name = ttk.Button(self.list, text=shorten(m["name"], 80), style="Item.Link.TButton")
@@ -455,8 +480,9 @@ class CollectionPage(Page):
             more.grid(row=start + MODS_BATCH, column=0, sticky="w")
 
     def refresh_button(self) -> None:
-        mods = [m for m in self.collection["mods"] if not (self.skip.get() and m.get("optional"))]
-        self.footer.label(f"Télécharger {ui.plural(len(mods), 'mod')} ({ui.size(sum(map(dm.size_of, mods)))})", bool(mods))
+        mods = [m for m in self.mods if not (self.skip.get() and m.get("optional"))]
+        self.footer.label(f"Télécharger {ui.plural(len(mods), 'mod')} ({ui.size(sum(map(dm.size_of, mods)))})" if mods else
+                          "Rien à télécharger", bool(mods))
 
     def tell(self, text: str, colour: str = "Muted") -> None:
         self.checked.configure(text=text, style=f"{colour}.TLabel")
@@ -474,9 +500,10 @@ class CollectionPage(Page):
 
         def show(job: dm.Job) -> None:
             self.check_button.state(["!disabled"])
-            missing = job.todo + job.manual
-            self.tell(f"{ui.plural(job.have, 'fichier')} déjà là, {len(missing)} à télécharger ({ui.size(job.total)})."
-                      if missing else "Tout est déjà dans le dossier.", "Muted" if missing else "Ok")
+            left = [f"{len(job.todo)} à télécharger ({ui.size(job.total)})"] if job.todo else []
+            left += [f"{len(job.manual)} à prendre à la main"] if job.manual else []
+            self.tell(", ".join([f"{ui.plural(job.have, 'fichier')} déjà là", *left]) + "." if left else
+                      "Tout est déjà dans le dossier.", "Muted" if left else "Ok")
 
         def failed(error: Exception) -> None:
             self.check_button.state(["!disabled"])
