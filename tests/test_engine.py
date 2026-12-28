@@ -1,4 +1,4 @@
-"""Tests of the download engine against a pretend Nexus Mods (no account, no Internet needed).
+"""Tests of the download engine and of the sign-in against a pretend Nexus Mods (no account, no Internet needed).
 
     python tests/test_engine.py
 """
@@ -11,6 +11,8 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
@@ -18,6 +20,7 @@ HOME = tempfile.mkdtemp(prefix="nexus-downloader-tests-")
 os.chdir(HOME)  # cookies.txt and the hash cache of the tests land there
 
 import download_mods as dm  # noqa: E402
+import login  # noqa: E402
 import nexus  # noqa: E402
 from fake_nexus import FakeNexus  # noqa: E402
 
@@ -332,6 +335,52 @@ class Engine(unittest.TestCase):
             os.remove("cookies.txt")
         self.assertEqual((code, os.listdir(self.dest)), (0, ["Tool-5-1-0-17.zip"]), out.getvalue())
         self.assertIn("Every archive is in place.", out.getvalue())
+
+
+class SignIn(unittest.TestCase):
+    """What sign_in() makes of the pages its browser window goes through, one list of them every half second."""
+
+    def sign_in(self, *rounds, signed_in=lambda: False):
+        """(cookies, number of times the site was asked); the window closes after the last round."""
+        clock, rounds, asked = [0.0], list(rounds), []
+
+        def call(method, **_):
+            if method == "Target.getTargets":
+                return {"targetInfos": [{"type": "page", "url": url} for url in (rounds.pop(0) if rounds else ())]}
+            return {"cookies": [{"name": "nexusmods_session", "value": "abc", "domain": ".nexusmods.com"},
+                                {"name": "tracker", "value": "x", "domain": ".example.com"}]}
+
+        def wait(seconds):
+            clock[0] += seconds
+
+        def ask(cookies):
+            asked.append(cookies)
+            return signed_in()
+
+        browser = SimpleNamespace(call=call, close=lambda: None)
+        with mock.patch.multiple(login, find_browser=lambda: "browser", PROFILE=os.path.join(HOME, "profile"), _signed_in=ask,
+                                 _DevTools=lambda port: browser, time=SimpleNamespace(monotonic=lambda: clock[0])), \
+                mock.patch.object(login.subprocess, "Popen"):
+            return login.sign_in(SimpleNamespace(wait=wait)), len(asked)
+
+    def test_any_page_after_the_form_will_do(self):
+        # The site once moved the page people were sent back to, and the window waited for it for ever.
+        self.assertEqual(self.sign_in(*[[login.SIGN_IN]] * 60, ["https://www.nexusmods.com/vortex"], signed_in=lambda: True),
+                         ({"nexusmods_session": "abc"}, 1))
+
+    def test_already_signed_in(self):
+        self.assertEqual(self.sign_in([login.ACCOUNT], signed_in=lambda: True), ({"nexusmods_session": "abc"}, 1))
+
+    def test_site_turning_this_program_away(self):
+        self.assertEqual(self.sign_in(*[[login.ACCOUNT]] * 9)[0], {"nexusmods_session": "abc"})
+
+    def test_visitors_are_not_mistaken_for_members(self):
+        passing_by = [login.ACCOUNT]  # shown for a moment, before the site sends them to the form
+        self.assertEqual(self.sign_in(*[["https://www.nexusmods.com/"]] * 30, passing_by, *[[login.SIGN_IN]] * 30), (None, 5))
+
+    def test_site_is_left_alone_until_the_form_is_done(self):
+        for page in (login.SIGN_IN, "https://users.nexusmods.com/register", "https://help.nexusmods.com/article/18", "about:blank"):
+            self.assertEqual(self.sign_in(*[[page]] * 30, signed_in=lambda: True), (None, 0), page)
 
 
 if __name__ == "__main__":

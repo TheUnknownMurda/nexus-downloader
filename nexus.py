@@ -15,7 +15,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-APP_NAME, APP_VERSION = "nexus-downloader", "1.0.1"
+APP_NAME, APP_VERSION = "nexus-downloader", "1.0.2"
 GRAPHQL_URL = "https://api.nexusmods.com/v2/graphql"
 GAME_IDS = {"stardewvalley": 1303, "skyrimspecialedition": 1704}
 UA = (
@@ -81,8 +81,8 @@ def make_session(cookies: dict[str, str] | None = None, pool: int = 8, retries: 
     s.mount("http://", adapter)
     s.headers.update({"User-Agent": UA, "accept-language": "en"})
     for name, value in (cookies or {}).items():
-        # Cloudflare's bot-check cookies belong to the browser that earned them: not reused.
-        if name in ("cf_clearance", "__cf_bm"):
+        # Cloudflare's own cookies belong to the browser that earned them: not reused.
+        if name in ("cf_clearance", "__cf_bm", "__cflb"):
             continue
         # Scoped to nexusmods.com so the session never leaks to the CDN hosts.
         s.cookies.set(name, value, domain=".nexusmods.com")

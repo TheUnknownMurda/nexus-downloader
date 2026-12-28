@@ -2,7 +2,7 @@
 
 The window is Chrome or Edge on a profile of its own, showing the site's official sign-in page: the
 password never goes through this program. The browser's DevTools port, open on 127.0.0.1 for as long
-as the window is, only serves to read the nexusmods.com cookies once the site has signed the user in.
+as the window is, only serves to read the nexusmods.com cookies once the user has left the sign-in form.
 The profile is kept, so signing in again when the session expires is usually immediate.
 """
 from __future__ import annotations
@@ -18,12 +18,17 @@ import subprocess
 import threading
 import time
 import urllib.request
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
+
+import requests
+
+import nexus
 
 DOMAIN = "nexusmods.com"
-# Where the site sends people back once signed in, and only then: seeing it means it worked.
-DONE = "https://www.nexusmods.com/site/mods/1?from=nexus-downloader"
-SIGN_IN = "https://users.nexusmods.com/auth/sign_in?redirect_url=" + quote(DONE, safe="")
+# Only shown to people who are signed in: the site sends anyone else to the sign-in page.
+ACCOUNT = "https://users.nexusmods.com/account/security"
+SIGN_IN = "https://users.nexusmods.com/auth/sign_in?redirect_url=" + quote(ACCOUNT, safe="")
+NOT_YET = ("/auth/", "/register", "/article/")  # sign-in, sign-up and help pages: the user is still at it
 PROFILE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Nexus Downloader", "browser")
 
 
@@ -105,6 +110,15 @@ class _DevTools:
         return data
 
 
+def _signed_in(cookies: dict[str, str]) -> bool:
+    """Ask the site: having a session cookie proves nothing, every visitor gets one."""
+    try:
+        with nexus.make_session(cookies, retries=0) as session:
+            return session.get(ACCOUNT, timeout=5, allow_redirects=False).status_code == 200
+    except requests.RequestException:
+        return False
+
+
 def sign_in(stop: threading.Event) -> dict[str, str] | None:
     """Open the sign-in window and wait for the user: their nexusmods.com cookies once signed in.
 
@@ -130,15 +144,25 @@ def sign_in(stop: threading.Event) -> dict[str, str] | None:
             try:
                 tools = _DevTools(port)
             except OSError:
-                if process.poll() is not None or time.monotonic() - started > 30:
+                if process.poll() is not None or time.monotonic() - started > 60:
                     raise RuntimeError("the sign-in window did not open (is a previous one still open?)") from None
+        asked, shown = float("-inf"), 0
         while not stop.wait(0.5):
             pages = [t["url"] for t in tools.call("Target.getTargets")["targetInfos"] if t["type"] == "page"]
             if not pages:
                 return None
+            # Asking the site any sooner would make it show an error message above the form being filled in.
+            if not any((u.hostname or "").endswith(DOMAIN) and not u.path.startswith(NOT_YET) for u in map(urlparse, pages)):
+                continue
             cookies = {c["name"]: c["value"] for c in tools.call("Storage.getCookies")["cookies"]
                        if c["domain"].endswith(DOMAIN)}
-            if "nexusmods_session" in cookies and any(url.startswith(DONE) for url in pages):
+            if time.monotonic() - asked > 3:
+                asked = time.monotonic()
+                if _signed_in(cookies):
+                    return cookies
+            # The site may turn this program away, but not the browser: then what it keeps showing is the answer.
+            shown = shown + 1 if any(url.startswith(ACCOUNT) for url in pages) else 0
+            if shown > 4:
                 return cookies
         return None
     except (ConnectionError, TimeoutError):
