@@ -1,6 +1,6 @@
 # Nexus Mocodo
 
-Téléchargez n'importe quel mod de [Nexus Mods](https://www.nexusmods.com), de n'importe quel jeu, ou une collection entière, puis installez-les dans [Vortex](https://www.nexusmods.com/about/vortex) d'un clic. Pour Windows 10 et 11.
+Téléchargez n'importe quel mod de [Nexus Mods](https://www.nexusmods.com), de n'importe quel jeu, ou une collection entière, puis installez-les dans [Vortex](https://www.nexusmods.com/vortex) d'un clic. Pour Windows 10 et 11.
 
 ![Page d'un mod](docs/screenshot.png)
 
