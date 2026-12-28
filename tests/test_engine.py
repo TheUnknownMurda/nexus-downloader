@@ -14,7 +14,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), HERE]
-HOME = tempfile.mkdtemp(prefix="mocodo-tests-")
+HOME = tempfile.mkdtemp(prefix="nexus-downloader-tests-")
 os.chdir(HOME)  # cookies.txt and the hash cache of the tests land there
 
 import download_mods as dm  # noqa: E402

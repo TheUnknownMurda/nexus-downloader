@@ -22,9 +22,9 @@ from urllib.parse import quote
 
 DOMAIN = "nexusmods.com"
 # Where the site sends people back once signed in, and only then: seeing it means it worked.
-DONE = "https://www.nexusmods.com/site/mods/1?from=mocodo"
+DONE = "https://www.nexusmods.com/site/mods/1?from=nexus-downloader"
 SIGN_IN = "https://users.nexusmods.com/auth/sign_in?redirect_url=" + quote(DONE, safe="")
-PROFILE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Nexus Mocodo", "browser")
+PROFILE = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Nexus Downloader", "browser")
 
 
 def find_browser() -> str | None:

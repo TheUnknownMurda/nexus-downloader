@@ -1,10 +1,11 @@
 """Graphical interface: find any mod or collection of Nexus Mods, download it, hand it to Vortex.
 
 Double-click this file (Windows runs .pyw files without a console window), or run
-    python mocodo_gui.pyw
+    python nexus_downloader.pyw
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import json
 import os
@@ -19,12 +20,17 @@ from collections import OrderedDict
 from ctypes import wintypes
 from tkinter import messagebox, ttk
 
-TITLE = "Nexus Mocodo"
+TITLE = "Nexus Downloader"
+CREDIT = "Made by TheUnknownMurda"
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)  # whatever launched us (shortcut, file association, runpy)
+LOCAL, OLD = (os.path.join(os.environ["LOCALAPPDATA"], name) for name in (TITLE, "Nexus Mocodo"))
+if os.path.isdir(OLD) and not os.path.exists(LOCAL):  # version 1.0.0 had another name
+    with contextlib.suppress(OSError):
+        os.rename(OLD, LOCAL)
 # cookies.txt, the settings and the hash cache live in the current folder: the one of the scripts,
 # or one of the user's own when the application was installed.
-DATA = os.path.join(os.environ["LOCALAPPDATA"], TITLE) if getattr(sys, "frozen", False) else HERE
+DATA = LOCAL if getattr(sys, "frozen", False) else HERE
 os.makedirs(DATA, exist_ok=True)
 os.chdir(DATA)
 
@@ -45,7 +51,7 @@ try:
 except ImportError:  # no pictures then: Nexus serves them as WEBP, which Tk can't read
     Image = None
 
-ICON = os.path.join(HERE, "mocodo.ico")
+ICON = os.path.join(HERE, "nexus_downloader.ico")
 SETTINGS_FILE = "gui_settings.json"
 DEFAULTS = {"game": None, "adult": False, "folders": {}, "base_folder": "", "workers": 4, "to_vortex": False,
             "downloads": []}
@@ -155,9 +161,9 @@ class App(tk.Tk):
         width, height = min(px(980), self.winfo_screenwidth() - px(40)), min(px(780), self.winfo_screenheight() - px(90))
         x, y = (self.winfo_screenwidth() - width) // 2, max((self.winfo_screenheight() - height) // 2 - px(20), 0)
         self.geometry(f"{width}x{height}+{x}+{y}")
-        self.minsize(px(760), px(560))
+        self.minsize(px(760), px(580))
         margin = 0, px(ui.GUTTER)  # the scroll bars are in the right margin of the rest
-        main = ttk.Frame(self, padding=(px(20), px(10), px(20 - ui.GUTTER), px(16)))
+        main = ttk.Frame(self, padding=(px(20), px(10), px(20 - ui.GUTTER), px(8)))
         main.pack(fill="both", expand=True)
         main.columnconfigure(0, weight=1)
         main.rowconfigure(2, weight=1)
@@ -199,6 +205,7 @@ class App(tk.Tk):
         self.panel = Panel(self, main)
         self.panel.grid(row=3, column=0, sticky="ew")
         self.panel.grid_remove()
+        ttk.Label(main, text=CREDIT, style="Small.TLabel").grid(row=4, column=0, pady=(px(8), 0), padx=margin)
 
     # ---- background work ----------------------------------------------------------------
 
@@ -497,7 +504,7 @@ def already_open() -> bool:
 def main() -> None:
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text on high-DPI screens
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NexusMocodo")  # its own taskbar button
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NexusDownloader")  # its own taskbar button
         if already_open():
             return
     except (AttributeError, OSError):

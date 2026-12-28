@@ -16,7 +16,7 @@ Archives already in --dest are recognised by size + md5 whatever their name and 
 so pointing --dest at Vortex's download folder for the game (default:
 "%APPDATA%/Vortex/downloads/skyrimse") lets Vortex install the collection from them.
 
-The same engine drives the graphical front end (mocodo_gui.pyw) through the Job class.
+The same engine drives the graphical front end (nexus_downloader.pyw) through the Job class.
 """
 from __future__ import annotations
 
@@ -443,7 +443,7 @@ class Job:
     def write_report(self, missing: list[dict]) -> None:
         """List the missing mods in MISSING_FILE, or remove it when there are none."""
         if missing:
-            # Same format as mocodo.py's mods.txt: comment line, then the file's page.
+            # Same format as the mods.txt of install_list.py: comment line, then the file's page.
             with open(MISSING_FILE, "w", encoding="utf-8") as f:
                 for m in missing:
                     why = f" - {self.reasons[id(m)]}" if id(m) in self.reasons else ""

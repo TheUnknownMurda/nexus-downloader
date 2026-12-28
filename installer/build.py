@@ -1,4 +1,4 @@
-"""Build dist/NexusMocodo-Setup-<version>.exe, on Windows with Inno Setup 6.
+"""Build dist/NexusDownloader-Setup-<version>.exe, on Windows with Inno Setup 6.
 
     pip install pyinstaller requests certifi pillow
     python installer/build.py
@@ -19,7 +19,7 @@ sys.path.insert(0, PROJECT)
 
 import nexus  # noqa: E402
 
-NAME = "Nexus Mocodo"
+NAME = "Nexus Downloader"
 # Never shipped: "cookies" is where someone may keep their Nexus session (see cookies.example.py).
 EXCLUDED = ("cookies", "numpy", "unittest", "pydoc", "sqlite3", "PIL.ImageQt", "PIL._avif")
 PACKAGES = ("certifi", "charset-normalizer", "idna", "pillow", "requests", "urllib3")
@@ -50,17 +50,17 @@ def main() -> None:
     build, dist = os.path.join(PROJECT, "build"), os.path.join(PROJECT, "dist")
     app = os.path.join(build, NAME)
     shutil.rmtree(app, ignore_errors=True)
-    icon = os.path.join(PROJECT, "mocodo.ico")
+    icon = os.path.join(PROJECT, "nexus_downloader.ico")
     subprocess.run([
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--log-level", "WARN", "--windowed", "--onedir",
         "--name", NAME, "--icon", icon, "--add-data", f"{icon}{os.pathsep}.",
         "--distpath", build, "--workpath", os.path.join(build, "work"), "--specpath", build,
-        *(f"--exclude-module={module}" for module in EXCLUDED), os.path.join(PROJECT, "mocodo_gui.pyw"),
+        *(f"--exclude-module={module}" for module in EXCLUDED), os.path.join(PROJECT, "nexus_downloader.pyw"),
     ], check=True)
     add_licenses(os.path.join(app, "licenses"))
     subprocess.run([compiler, "/Q", f"/DVersion={nexus.APP_VERSION}", f"/DSource={app}",
-                    os.path.join(HERE, "nexus-mocodo.iss")], check=True)
-    print(os.path.join(dist, f"NexusMocodo-Setup-{nexus.APP_VERSION}.exe"))
+                    os.path.join(HERE, "nexus-downloader.iss")], check=True)
+    print(os.path.join(dist, f"NexusDownloader-Setup-{nexus.APP_VERSION}.exe"))
 
 
 if __name__ == "__main__":

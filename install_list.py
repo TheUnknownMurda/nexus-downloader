@@ -2,7 +2,7 @@
 """Download a list of Nexus mod URLs and install them into a Mods directory.
 
 Usage:
-    uv run python mocodo.py --mods-file mods.txt --dest "<path/to/Mods>"
+    uv run python install_list.py --mods-file mods.txt --dest "<path/to/Mods>"
 
 `mods.txt` is newline-delimited Nexus mod URLs. Lines starting with `#` and blanks
 are ignored. URLs may or may not carry `?file_id=...`; if missing, the mod's main

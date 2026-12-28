@@ -1,17 +1,19 @@
-# Nexus Mocodo
+# Nexus Downloader
 
 Téléchargez n'importe quel mod de [Nexus Mods](https://www.nexusmods.com), de n'importe quel jeu, ou une collection entière, puis installez-les dans [Vortex](https://www.nexusmods.com/vortex) d'un clic. Pour Windows 10 et 11.
+
+Projet indépendant, sans lien avec Nexus Mods ni Vortex.
 
 ![Page d'un mod](docs/screenshot.png)
 
 ## Installation
 
-1. Téléchargez `NexusMocodo-Setup-….exe` depuis la page [Releases](../../releases/latest).
+1. Téléchargez `NexusDownloader-Setup-….exe` depuis la page [Releases](../../releases/latest).
 2. Lancez-le. Il s'installe pour vous seul, sans droits d'administrateur.
 
 Le programme n'est pas signé : si Windows affiche « Windows a protégé votre ordinateur », cliquez sur **Informations complémentaires**, puis **Exécuter quand même**. Au premier lancement, un antivirus peut aussi prendre une minute pour l'analyser.
 
-Pour le retirer : Paramètres de Windows → Applications → Nexus Mocodo → Désinstaller.
+Pour le retirer : Paramètres de Windows → Applications → Nexus Downloader → Désinstaller.
 
 ## Utilisation
 
@@ -36,7 +38,7 @@ Les collections déjà ajoutées à Vortex apparaissent sur l'accueil. Une fois 
 
 > Avec un compte gratuit, automatiser les téléchargements va à l'encontre des conditions d'utilisation de Nexus Mods : c'est votre compte qui est exposé.
 
-La session Nexus et les réglages restent sur votre ordinateur, dans `%LOCALAPPDATA%\Nexus Mocodo`. « Se déconnecter » (en haut à droite) efface la session.
+La session Nexus et les réglages restent sur votre ordinateur, dans `%LOCALAPPDATA%\Nexus Downloader`. « Se déconnecter » (en haut à droite) efface la session.
 
 ## Ligne de commande
 
@@ -44,7 +46,7 @@ Les mêmes fonctions existent sans fenêtre, avec Python 3.10 ou plus récent :
 
 ```bash
 pip install requests certifi pillow
-python mocodo_gui.pyw                                                         # l'application
+python nexus_downloader.pyw                                                   # l'application
 python download_mods.py --mod https://www.nexusmods.com/stardewvalley/mods/2400 --dest dossier
 python download_mods.py --collection collection.json --dest dossier --check   # ce qui manque
 python download_mods.py --collection collection.json --dest dossier
@@ -57,20 +59,20 @@ La session vient de `cookies.txt` (ligne « Cookie » du navigateur, export `coo
 
 | Fichier | Rôle |
 | --- | --- |
-| `mocodo_gui.pyw` | fenêtre principale |
+| `nexus_downloader.pyw` | fenêtre principale |
 | `pages.py`, `dialogs.py`, `downloads.py`, `ui.py` | pages, boîtes de dialogue, panneau des téléchargements, apparence |
 | `catalog.py` | recherche de mods et de jeux, lecture des liens |
 | `download_mods.py` | moteur de téléchargement et ligne de commande |
 | `nexus.py` | accès à Nexus Mods, téléchargement vérifié et repris |
 | `login.py` | connexion par le navigateur |
 | `vortex.py` | dossiers et collections de Vortex, installation d'une archive |
-| `fetch_collection.py`, `mocodo.py`, `unzip_mods.py` | scripts d'origine : collection depuis l'API, liste de liens, décompression |
+| `fetch_collection.py`, `install_list.py`, `unzip_mods.py` | scripts d'origine : collection depuis l'API, liste de liens, décompression |
 
 ```bash
 python tests/test_engine.py                        # tests du moteur, sans Internet ni compte
-pip install pyinstaller && python installer/build.py   # crée dist/NexusMocodo-Setup-….exe (Inno Setup 6 requis)
+pip install pyinstaller && python installer/build.py   # crée dist/NexusDownloader-Setup-….exe (Inno Setup 6 requis)
 ```
 
 ## Licence
 
-[MIT](LICENSE). Basé sur « Nexus Mod Collection Downloader » de Joy Yeh. Projet indépendant, sans lien avec Nexus Mods ni Vortex.
+[MIT](LICENSE). Basé sur « Nexus Mod Collection Downloader » de Joy Yeh.

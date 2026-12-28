@@ -9,10 +9,10 @@ sync:
 	uv sync
 
 upsert-mods: sync
-	uv run python mocodo.py --mods-file "$(MODS)" --dest "$(DEST)"
+	uv run python install_list.py --mods-file "$(MODS)" --dest "$(DEST)"
 
 gui: sync
-	uv run python mocodo_gui.pyw
+	uv run python nexus_downloader.pyw
 
 test: sync
 	uv run python tests/test_engine.py
